@@ -4,6 +4,27 @@ import data.lab.gate
 import rego.v1
 
 # ---- shared test data ----
+good_release_approval := {
+	"kind": "release-approval",
+	"verified": true,
+	"signer": "ci",
+	"predicate": {"approver": "Rita Release-Manager", "role": "Release Manager", "ticket": "CHG0012345"},
+}
+
+developer_approval := {
+	"kind": "release-approval",
+	"verified": true,
+	"signer": "ci",
+	"predicate": {"approver": "Dev Person", "role": "Developer", "ticket": "CHG0099999"},
+}
+
+full_input_prod := {
+	"stage": "PROD",
+	"expected_tree": "abc123",
+	"evidence": [good_build_identity, good_unit_test, good_security_scan, good_release_approval],
+}
+
+# ---- shared test data ----
 
 good_build_identity := {
 	"kind": "build-identity",
@@ -174,4 +195,39 @@ test_deny_staging_critical_vulns if {
 		],
 	}
 	"security-scan evidence reports critical vulnerabilities" in d
+}
+
+# ---- Rule 6: PROD requires release-approval ----
+
+test_allow_prod_with_release_manager_approval if {
+	gate.allow with input as full_input_prod
+}
+
+test_deny_prod_no_release_approval if {
+	d := gate.deny with input as {
+		"stage": "PROD",
+		"expected_tree": "abc123",
+		"evidence": [good_build_identity, good_unit_test, good_security_scan],
+	}
+	"no verified release-approval evidence" in d
+}
+
+# ---- Rule 6b: PROD requires Release Manager role ----
+
+test_deny_prod_wrong_role if {
+	d := gate.deny with input as {
+		"stage": "PROD",
+		"expected_tree": "abc123",
+		"evidence": [good_build_identity, good_unit_test, good_security_scan, developer_approval],
+	}
+	some msg in d
+	startswith(msg, "no release-approval by a Release Manager")
+}
+
+test_allow_prod_correct_role_despite_wrong_role_also_present if {
+	gate.allow with input as {
+		"stage": "PROD",
+		"expected_tree": "abc123",
+		"evidence": [good_build_identity, good_unit_test, good_security_scan, developer_approval, good_release_approval],
+	}
 }
